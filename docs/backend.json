@@ -1,0 +1,184 @@
+{
+  "entities": {
+    "User": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "User",
+      "type": "object",
+      "description": "Represents a user account within the VentureMind AI application.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the User entity."
+        },
+        "email": {
+          "type": "string",
+          "description": "The email address of the user, used for identification and communication.",
+          "format": "email"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "A public-facing name for the user within the application."
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Timestamp indicating when the user account was created.",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Timestamp indicating when the user account was last updated.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "email",
+        "displayName",
+        "createdAt"
+      ]
+    },
+    "Conversation": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Conversation",
+      "type": "object",
+      "description": "Represents a continuous dialogue session between a user and the AI chatbot.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the Conversation entity."
+        },
+        "userId": {
+          "type": "string",
+          "description": "Reference to the User who initiated and owns this conversation. (Relationship: User 1:N Conversation)"
+        },
+        "title": {
+          "type": "string",
+          "description": "A brief title or summary of the conversation, often derived from the first user question, for display in history."
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Timestamp indicating when the conversation was initiated.",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Timestamp indicating when the conversation had its last message or was last updated.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "title",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Message": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Message",
+      "type": "object",
+      "description": "Represents a single message or turn within a conversation, either from the user or the AI.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the Message entity."
+        },
+        "conversationId": {
+          "type": "string",
+          "description": "Reference to the Conversation this message belongs to. (Relationship: Conversation 1:N Message)"
+        },
+        "senderType": {
+          "type": "string",
+          "description": "Indicates who sent the message: 'user' for a human user, or 'ai' for the chatbot."
+        },
+        "content": {
+          "type": "string",
+          "description": "The actual text content of the message, whether a user's question or an AI's answer."
+        },
+        "timestamp": {
+          "type": "string",
+          "description": "Timestamp indicating when this message was sent or received.",
+          "format": "date-time"
+        },
+        "webSearchUrl": {
+          "type": "string",
+          "description": "An optional URL reference to a web page used by the AI to formulate its answer.",
+          "format": "uri"
+        }
+      },
+      "required": [
+        "id",
+        "conversationId",
+        "senderType",
+        "content",
+        "timestamp"
+      ]
+    }
+  },
+  "auth": {
+    "providers": [
+      "password",
+      "anonymous"
+    ]
+  },
+  "firestore": {
+    "structure": [
+      {
+        "path": "/users/{userId}",
+        "definition": {
+          "entityName": "User",
+          "schema": {
+            "$ref": "#/backend/entities/User"
+          },
+          "description": "Stores individual user profiles. Access is restricted to the authenticated user themselves. The `{userId}` wildcard directly corresponds to `request.auth.uid` for security rules."
+        }
+      },
+      {
+        "path": "/users/{userId}/conversations/{conversationId}",
+        "definition": {
+          "entityName": "Conversation",
+          "schema": {
+            "$ref": "#/backend/entities/Conversation"
+          },
+          "description": "Represents a user's chat conversation with the AI. Each conversation is owned by the user specified in the parent path. This structure ensures Authorization Independence; the `userId` in the path is used directly for authorization. The 'userId' field within the document also denormalizes ownership for potential collection group queries.",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique identifier of the User who owns this conversation, matching the authenticated user's ID."
+            },
+            {
+              "name": "conversationId",
+              "description": "The unique identifier for the specific conversation."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/users/{userId}/conversations/{conversationId}/messages/{messageId}",
+        "definition": {
+          "entityName": "Message",
+          "schema": {
+            "$ref": "#/backend/entities/Message"
+          },
+          "description": "Stores individual messages within a specific conversation. Messages are deeply nested under their owning user and conversation, ensuring strong ownership and Authorization Independence. The `userId` and `conversationId` in the path are directly used for authorization. The 'conversationId' field within the document also denormalizes its parent for potential collection group queries.",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique identifier of the User who owns the parent conversation, matching the authenticated user's ID."
+            },
+            {
+              "name": "conversationId",
+              "description": "The unique identifier of the parent conversation."
+            },
+            {
+              "name": "messageId",
+              "description": "The unique identifier for the specific message within the conversation."
+            }
+          ]
+        }
+      }
+    ],
+    "reasoning": "The Firestore structure for VentureMind AI prioritizes security, scalability, and debuggability by adhering to a hierarchical, user-owned data model. User data, conversations, and messages are organized under a top-level `/users/{userId}` collection. This design ensures **Authorization Independence** by making the owner's `userId` a direct component of every relevant document path. For example, a user's conversations are stored at `/users/{userId}/conversations/{conversationId}`, and messages within that conversation are at `/users/{userId}/conversations/{conversationId}/messages/{messageId}`. This path-based authorization means that security rules can directly check `request.auth.uid == userId` without needing to perform expensive or brittle `get()` operations on parent documents. This allows for atomic operations (like creating a conversation and its first message in a batch) and greatly simplifies rule writing and debugging. \n\n**Structural Segregation** is maintained as all documents within a given subcollection (e.g., `/users/{userId}/conversations`) share the same security posture – they are private to the `userId` in the path. There is no mixing of public and private data, which keeps security rules lean and focused. \n\n**QAPs (Queries are not Permissions)** are fully supported. To retrieve a user's conversation history, an authenticated user can query `/users/{request.auth.uid}/conversations`. The Firestore security rules will automatically enforce that only conversations owned by `request.auth.uid` are returned, making the `list` operation secure and efficient without requiring additional client-side filtering or complex rule logic. Similarly, fetching messages within a conversation is secured by the `userId` and `conversationId` in the path, ensuring a user can only access messages from their own conversations. Denormalization is applied where `userId` is a field in `Conversation` documents, and `conversationId` is a field in `Message` documents. While the path provides the primary security context, these fields can be useful for specific queries (e.g., collection group queries) without compromising security."
+  }
+}

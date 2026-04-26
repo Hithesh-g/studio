@@ -1,0 +1,100 @@
+/**
+ * VentureMind AI Security Rules
+ * 
+ * Core Philosophy:
+ * This ruleset implements a strict hierarchical ownership model. All application data is nested
+ * under a top-level user document, ensuring that users can only access and modify their own 
+ * information. This approach, termed "Authorization Independence," relies on the document path 
+ * itself to determine access rights, making rules performant and secure.
+ * 
+ * Data Structure:
+ * - /users/{userId}: Private user profiles.
+ * - /users/{userId}/conversations/{conversationId}: User-specific AI chat sessions.
+ * - /users/{userId}/conversations/{conversationId}/messages/{messageId}: Individual chat turns.
+ * 
+ * Key Security Decisions:
+ * - Strict Ownership: All read and write operations are restricted to the owner identified by the {userId} path parameter.
+ * - No Public Access: There are no public collections. Users must be authenticated to interact with any data.
+ * - Relational Integrity: On creation, documents must include internal fields (e.g., userId, conversationId) 
+ *   that match their location in the hierarchy. These fields are made immutable on update.
+ * - Prototyping Flexibility: While authorization is strictly enforced, the rules do not validate 
+ *   the specific data types or presence of non-relational fields to allow for rapid development.
+ * 
+ * Denormalization for Authorization:
+ * Ownership IDs are mirrored within documents (e.g., `userId` inside a Conversation document) to 
+ * support potential future Collection Group queries while maintaining strict path-based security.
+ */
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // --- Helper Functions ---
+
+    /** 
+     * @description Checks if the request is made by an authenticated user.
+     */
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    /** 
+     * @description Checks if the authenticated user's UID matches the provided userId.
+     */
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    /** 
+     * @description Combines ownership check with a check for document existence.
+     * Used for update and delete operations to ensure state-changing requests are valid.
+     */
+    function isExistingOwner(userId) {
+      return isOwner(userId) && resource != null;
+    }
+
+    // --- Collection Rules ---
+
+    /**
+     * @description Rules for User profiles. Users can only manage their own profile.
+     * @path /users/{userId}
+     * @allow (create) User 'abc' creates document /users/abc if authenticated as 'abc'.
+     * @deny (get) User 'abc' tries to read /users/xyz.
+     * @principle Ownership: Limits access to the specific authenticated user.
+     */
+    match /users/{userId} {
+      allow get, list: if isOwner(userId);
+      allow create: if isOwner(userId) && request.resource.data.id == userId;
+      allow update: if isExistingOwner(userId) && request.resource.data.id == resource.data.id;
+      allow delete: if isExistingOwner(userId);
+
+      /**
+       * @description Rules for AI Conversations. Conversations are private to the owning user.
+       * @path /users/{userId}/conversations/{conversationId}
+       * @allow (list) User 'abc' fetches their history at /users/abc/conversations.
+       * @deny (update) User 'abc' tries to change the 'userId' field of an existing conversation.
+       * @principle Path-based Authorization: Uses the parent path for efficient security checks.
+       */
+      match /conversations/{conversationId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) && request.resource.data.userId == userId;
+        allow update: if isExistingOwner(userId) && request.resource.data.userId == resource.data.userId;
+        allow delete: if isExistingOwner(userId);
+
+        /**
+         * @description Rules for Messages within a conversation.
+         * @path /users/{userId}/conversations/{conversationId}/messages/{messageId}
+         * @allow (create) User 'abc' adds a message to their own conversation.
+         * @deny (create) User 'abc' adds a message where 'conversationId' in data doesn't match the path.
+         * @principle Relational Integrity: Ensures internal data matches the document's location.
+         */
+        match /messages/{messageId} {
+          allow get, list: if isOwner(userId);
+          allow create: if isOwner(userId) && request.resource.data.conversationId == conversationId;
+          allow update: if isExistingOwner(userId) && request.resource.data.conversationId == resource.data.conversationId;
+          allow delete: if isExistingOwner(userId);
+        }
+      }
+    }
+  }
+}
