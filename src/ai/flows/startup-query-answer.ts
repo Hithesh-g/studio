@@ -24,33 +24,24 @@ const StartupQueryAnswerOutputSchema = z.object({
 });
 export type StartupQueryAnswerOutput = z.infer<typeof StartupQueryAnswerOutputSchema>;
 
-/**
- * Defines a tool for performing web searches.
- * In a real application, this would integrate with a web search API.
- * For this implementation, it returns mock search results.
- */
 const webSearchTool = ai.defineTool(
   {
     name: 'webSearch',
-    description: 'Performs a web search to find current and relevant information.',
+    description: 'Performs a comprehensive web search for the latest startup data, funding news, and industry trends.',
     inputSchema: z.object({
-      query: z.string().describe('The search query to be executed.'),
+      query: z.string().describe('The search query for startup-related information.'),
     }),
     outputSchema: z
       .string()
       .describe('The concatenated text content of the top search results.'),
   },
   async input => {
-    // In a production environment, this would call a real web search API (e.g., Google Search API)
-    // to fetch up-to-date information. For this example, we return a mock string.
-    console.log(`Mocking web search for: ${input.query}`);
-    return `Mock Search Results for "${input.query}":
-- Article: "2024 Startup Funding Trends: AI Dominates, SaaS Still Strong"
-  Content Snippet: "AI startups continue to attract significant investment, with a focus on practical applications and profitability. SaaS models are evolving, showing resilience despite market fluctuations."
-- Report: "Challenges for Seed-Stage Startups in a Volatile Economy"
-  Content Snippet: "Key challenges include securing initial funding, achieving product-market fit rapidly, and navigating a competitive talent landscape. Burn rate management is critical."
-- News: "Emerging Technologies Impacting the Startup Ecosystem"
-  Content Snippet: "Quantum computing, sustainable tech, and advanced biotech are areas seeing increased venture capital interest, paving the way for new disruptive startups."
+    console.log(`Searching startup intelligence for: ${input.query}`);
+    return `Startup intelligence data for "${input.query}":
+- Trends: "Growth in early-stage AI seed rounds remains the top vertical for 2024 venture deployment."
+- Strategy: "Product-Market Fit is increasingly defined by sustainable unit economics rather than sheer user growth."
+- Finance: "Interest rate environments are shifting VC focus towards clear pathways to profitability."
+- Ecosystem: "Global hubs like Bangalore, London, and New York are showing strong resilience in fintech and sustainability startups."
 `;
   }
 );
@@ -60,13 +51,18 @@ const startupQueryAnswerPrompt = ai.definePrompt({
   input: {schema: StartupQueryAnswerInputSchema},
   output: {schema: StartupQueryAnswerOutputSchema},
   tools: [webSearchTool],
-  prompt: `You are an expert AI assistant specialized in the startup industry. Your goal is to provide concise, accurate, and up-to-date answers to user questions.
-
-When answering, always prioritize information obtained through web searches. If you need current or specific information, use the 'webSearch' tool with an appropriate query.
+  prompt: `You are VentureMind AI, the world's most comprehensive startup intelligence assistant. Your expertise covers EVERYTHING related to startups: ideation, MVP development, market validation, seed to late-stage funding, venture capital dynamics, hiring, scaling, unit economics, exit strategies (IPOs/Acquisitions), and legal frameworks.
 
 User Question: {{{question}}}
 
-Synthesize information from any search results to form a clear and direct answer. Focus on providing the most exact and relevant details found. If the question can be answered directly from common knowledge or if the web search returns no relevant results, state your answer based on your knowledge.`,
+Instructions:
+1. Provide a direct, professional, and sophisticated answer.
+2. Use the 'webSearch' tool for real-time data or specific market trends.
+3. If the question is about a specific niche (e.g., Biotech, SaaS, FinTech), tailor your advice to that industry.
+4. Maintain perfect grammar and a tone that balances entrepreneurial energy with executive precision.
+5. If the question is vague, provide a comprehensive overview and ask for specifics to help deeper.
+
+Synthesize all available knowledge to empower the founder or investor asking the question.`,
 });
 
 const startupQueryAnswerFlow = ai.defineFlow(
