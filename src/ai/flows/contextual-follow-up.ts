@@ -1,9 +1,9 @@
 'use server';
 /**
- * @fileOverview This file implements a Genkit flow for handling contextual follow-up questions
- * in the VentureMind AI chatbot, allowing the AI to maintain conversation flow.
+ * @fileOverview This file implements a Genkit flow for handling sophisticated follow-up questions
+ * within a startup intelligence session, maintaining deep context across the conversation.
  *
- * - contextualFollowUp - A function that processes a user's question with conversation history.
+ * - contextualFollowUp - A function that processes follow-up questions with full session history.
  * - ContextualFollowUpInput - The input type for the contextualFollowUp function.
  * - ContextualFollowUpOutput - The return type for the contextualFollowUp function.
  */
@@ -12,48 +12,49 @@ import { ai } from '@/ai/genkit';
 import { z } from 'genkit';
 
 const ContextualFollowUpInputSchema = z.object({
-  question: z.string().describe('The user\'s current question.'),
+  question: z.string().describe('The user\'s follow-up question.'),
   chatHistory: z
     .array(
       z.object({
-        question: z.string().describe('A previous question asked by the user.'),
-        answer: z.string().describe('A previous answer provided by the AI.'),
+        question: z.string().describe('A previous user question.'),
+        answer: z.string().describe('A previous AI advisor response.'),
       })
     )
     .optional()
-    .describe('An array of previous question-answer pairs in the conversation.'),
+    .describe('The transcript of the current session to ensure contextual continuity.'),
 });
 export type ContextualFollowUpInput = z.infer<typeof ContextualFollowUpInputSchema>;
 
 const ContextualFollowUpOutputSchema = z.object({
-  answer: z.string().describe('The AI\'s contextual answer to the user\'s question.'),
+  answer: z.string().describe('The AI\'s expert contextual response.'),
 });
 export type ContextualFollowUpOutput = z.infer<typeof ContextualFollowUpOutputSchema>;
-
-export async function contextualFollowUp(input: ContextualFollowUpInput): Promise<ContextualFollowUpOutput> {
-  return contextualFollowUpFlow(input);
-}
 
 const contextualFollowUpPrompt = ai.definePrompt({
   name: 'contextualFollowUpPrompt',
   input: { schema: ContextualFollowUpInputSchema },
   output: { schema: ContextualFollowUpOutputSchema },
-  system: `You are VentureMind AI, an expert chatbot specializing in the startup industry. Your role is to answer questions accurately and concisely, utilizing your ability to browse the web for the most current information. Always consider the conversation history to understand the user's intent and provide relevant follow-up answers.
+  system: `You are VentureMind AI, maintaining a sophisticated dialogue with a high-stakes user. Your previous responses have established you as a premier authority in the startup world. Use the provided history to deepen the analysis and provide nuanced, expert-level follow-ups.
 
-Here is the conversation history so far:
+ADVISOR PROTOCOL:
+- GRAMMAR: Maintain flawless, executive-level English.
+- CONTEXT: Refer back to previous points when relevant to show deep understanding of the user's venture.
+- PRECISION: Eliminate ambiguity. Provide data-driven or logic-driven conclusions.
+- BREADTH: Cover legal, financial, technical, and strategic dimensions where applicable.
+
+Session Transcript:
 {{#if chatHistory}}
   {{#each chatHistory}}
     User: {{{question}}}
-    AI: {{{answer}}}
+    VentureMind AI: {{{answer}}}
   {{/each}}
 {{else}}
-  (No previous conversation history)
+  (Initiating new context)
 {{/if}}
-
 `,
-  prompt: `Considering the conversation history and your ability to browse the web for current information, please provide an exact and relevant answer to the following question:
-User: {{{question}}}
-AI: `,
+  prompt: `Current Inquiry: {{{question}}}
+
+Please provide your expert follow-up:`,
 });
 
 const contextualFollowUpFlow = ai.defineFlow(
@@ -65,8 +66,12 @@ const contextualFollowUpFlow = ai.defineFlow(
   async (input) => {
     const { output } = await contextualFollowUpPrompt(input);
     if (!output) {
-      throw new Error('Failed to get a response from the AI.');
+      throw new Error('Expert context engine failure.');
     }
     return output;
   }
 );
+
+export async function contextualFollowUp(input: ContextualFollowUpInput): Promise<ContextualFollowUpOutput> {
+  return contextualFollowUpFlow(input);
+}

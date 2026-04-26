@@ -1,9 +1,9 @@
 "use client"
 
 import React from 'react';
-import { useCollection, useMemoFirebase } from '@/firebase';
-import { collection, query, orderBy, Timestamp } from 'firebase/firestore';
-import { MessageSquare, Plus, LogOut, Sparkles } from 'lucide-react';
+import { useCollection, useMemoFirebase, useFirestore } from '@/firebase';
+import { collection, query, orderBy, limit } from 'firebase/firestore';
+import { MessageSquare, Plus, LogOut, Sparkles, Clock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { cn } from '@/lib/utils';
@@ -19,54 +19,84 @@ interface SidebarHistoryProps {
 
 export function SidebarHistory({ userId, activeConversationId, onSelectConversation, onNewChat }: SidebarHistoryProps) {
   const auth = useAuth();
+  const db = useFirestore();
   
   const conversationsQuery = useMemoFirebase(() => {
-    if (!userId) return null;
+    if (!userId || !db) return null;
     return query(
-      collection(document.getElementById('firestore-db') as any, 'users', userId, 'conversations'),
-      orderBy('updatedAt', 'desc')
+      collection(db, 'users', userId, 'conversations'),
+      orderBy('updatedAt', 'desc'),
+      limit(50)
     );
-  }, [userId]);
+  }, [userId, db]);
 
-  // Using window.firestore logic since it's cleaner in this context, 
-  // but we prefer using the hook's firestore instance.
-  // We'll actually fix the useMemoFirebase to use the firestore from useFirebase.
+  const { data: conversations, isLoading } = useCollection(conversationsQuery);
   
   return (
-    <aside className="w-72 flex-shrink-0 border-r bg-white flex flex-col h-full">
-      <div className="p-4 border-b">
+    <aside className="w-72 flex-shrink-0 border-r bg-white flex flex-col h-full shadow-sm">
+      <div className="p-4 border-b bg-muted/10">
         <div className="flex items-center gap-2 mb-6">
-          <div className="bg-primary p-2 rounded-lg text-white">
+          <div className="bg-primary p-2 rounded-xl text-white shadow-md">
             <Sparkles size={20} />
           </div>
-          <h1 className="font-bold text-lg tracking-tight">VentureMind AI</h1>
+          <div>
+            <h1 className="font-bold text-lg tracking-tight">VentureMind</h1>
+            <p className="text-[10px] text-primary font-bold uppercase tracking-tighter">Pro Advisor</p>
+          </div>
         </div>
         
-        <Button onClick={onNewChat} className="w-full justify-start gap-2" variant="outline">
+        <Button onClick={onNewChat} className="w-full justify-start gap-2 shadow-sm" variant="default">
           <Plus size={18} />
-          New Intelligence Session
+          New Startup Session
         </Button>
       </div>
 
       <ScrollArea className="flex-1 px-3 py-4">
         <div className="space-y-1">
-          <h2 className="px-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">History</h2>
-          {/* This would be populated by conversations data */}
-          {/* For the MVP version, we display placeholder or real data if available */}
-          <div className="text-sm text-muted-foreground px-3 py-4 text-center italic">
-            Your startup sessions will appear here as you chat.
+          <div className="flex items-center gap-2 px-3 mb-3">
+            <Clock size={14} className="text-muted-foreground" />
+            <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-widest">Recent Intelligence</h2>
           </div>
+          
+          {isLoading ? (
+            <div className="px-3 py-4 space-y-2">
+              {[1, 2, 3].map(i => (
+                <div key={i} className="h-10 bg-muted/40 animate-pulse rounded-lg" />
+              ))}
+            </div>
+          ) : conversations && conversations.length > 0 ? (
+            conversations.map((conv) => (
+              <button
+                key={conv.id}
+                onClick={() => onSelectConversation(conv.id)}
+                className={cn(
+                  "w-full text-left px-3 py-3 rounded-lg text-sm transition-all flex items-start gap-3 group",
+                  activeConversationId === conv.id 
+                    ? "bg-primary/10 text-primary font-medium" 
+                    : "hover:bg-muted text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <MessageSquare size={16} className={cn("mt-0.5 shrink-0", activeConversationId === conv.id ? "text-primary" : "text-muted-foreground group-hover:text-foreground")} />
+                <span className="truncate">{conv.title || 'Untitled Session'}</span>
+              </button>
+            ))
+          ) : (
+            <div className="text-xs text-muted-foreground px-3 py-8 text-center bg-muted/20 rounded-xl mx-2 border border-dashed border-muted-foreground/20">
+              <p className="font-medium mb-1">No History Yet</p>
+              <p>Your expert consultations will be stored here for easy access.</p>
+            </div>
+          )}
         </div>
       </ScrollArea>
 
-      <div className="p-4 border-t mt-auto">
+      <div className="p-4 border-t mt-auto bg-muted/5">
         <Button 
           variant="ghost" 
-          className="w-full justify-start text-destructive hover:bg-destructive/10 hover:text-destructive"
+          className="w-full justify-start text-muted-foreground hover:text-destructive hover:bg-destructive/5"
           onClick={() => signOut(auth)}
         >
           <LogOut size={18} className="mr-2" />
-          Sign Out
+          Terminate Session
         </Button>
       </div>
     </aside>

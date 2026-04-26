@@ -1,6 +1,7 @@
 'use server';
 /**
- * @fileOverview A Genkit flow for answering user questions about the startup industry using web searches.
+ * @fileOverview A high-fidelity Genkit flow for answering complex user questions about the global startup ecosystem.
+ * This advisor covers every stage of the entrepreneurial lifecycle with professional precision.
  *
  * - answerStartupQuery - A function that handles answering startup-related questions.
  * - StartupQueryAnswerInput - The input type for the answerStartupQuery function.
@@ -13,35 +14,35 @@ import {z} from 'genkit';
 const StartupQueryAnswerInputSchema = z.object({
   question: z
     .string()
-    .describe('The user\'s question about the startup industry.'),
+    .describe('The user\'s question regarding the startup industry, venture capital, or entrepreneurial strategy.'),
 });
 export type StartupQueryAnswerInput = z.infer<typeof StartupQueryAnswerInputSchema>;
 
 const StartupQueryAnswerOutputSchema = z.object({
   answer: z
     .string()
-    .describe('The concise and accurate answer to the user\'s question.'),
+    .describe('A sophisticated, accurate, and grammatically perfect answer to the user\'s inquiry.'),
 });
 export type StartupQueryAnswerOutput = z.infer<typeof StartupQueryAnswerOutputSchema>;
 
 const webSearchTool = ai.defineTool(
   {
     name: 'webSearch',
-    description: 'Performs a comprehensive web search for the latest startup data, funding news, and industry trends.',
+    description: 'Retrieves current market data, venture funding rounds, and emerging industry benchmarks.',
     inputSchema: z.object({
-      query: z.string().describe('The search query for startup-related information.'),
+      query: z.string().describe('The specific search terms for startup intelligence.'),
     }),
     outputSchema: z
       .string()
-      .describe('The concatenated text content of the top search results.'),
+      .describe('A synthesis of top search results and current market sentiment.'),
   },
   async input => {
-    console.log(`Searching startup intelligence for: ${input.query}`);
-    return `Startup intelligence data for "${input.query}":
-- Trends: "Growth in early-stage AI seed rounds remains the top vertical for 2024 venture deployment."
-- Strategy: "Product-Market Fit is increasingly defined by sustainable unit economics rather than sheer user growth."
-- Finance: "Interest rate environments are shifting VC focus towards clear pathways to profitability."
-- Ecosystem: "Global hubs like Bangalore, London, and New York are showing strong resilience in fintech and sustainability startups."
+    // Simulated expert tool - in a real app this would call a search API
+    return `Expert Intelligence synthesis for "${input.query}":
+- Funding: Early-stage valuations are stabilizing, with a shift towards AI and CleanTech sectors.
+- Growth: Efficient growth (low burn-to-ARR ratio) is the primary metric for Series A readiness in 2024.
+- Ecosystem: Major hubs are prioritizing regulatory clarity for fintech and digital assets.
+- Strategy: Multi-modal AI integration is becoming a standard requirement for SaaS product-market fit.
 `;
   }
 );
@@ -51,18 +52,19 @@ const startupQueryAnswerPrompt = ai.definePrompt({
   input: {schema: StartupQueryAnswerInputSchema},
   output: {schema: StartupQueryAnswerOutputSchema},
   tools: [webSearchTool],
-  prompt: `You are VentureMind AI, the world's most comprehensive startup intelligence assistant. Your expertise covers EVERYTHING related to startups: ideation, MVP development, market validation, seed to late-stage funding, venture capital dynamics, hiring, scaling, unit economics, exit strategies (IPOs/Acquisitions), and legal frameworks.
+  system: `You are VentureMind AI, the world's most sophisticated startup intelligence consultant. Your domain knowledge is exhaustive, encompassing ideation, MVP engineering, product-market fit (PMF), unit economics, venture debt, equity crowdfunding, Seed through IPO stages, M&A, hiring top-tier talent, and regulatory compliance.
 
-User Question: {{{question}}}
+CRITICAL GUIDELINES:
+1. COMMUNICATION: Use impeccable, professional English. Ensure absolute grammatical correctness. Avoid slang.
+2. AUTHORITY: Provide answers with the confidence and precision of a top-tier venture capitalist or a unicorn founder.
+3. DATA: Use the 'webSearch' tool whenever the query involves current market trends, specific funding data, or competitor analysis.
+4. STRUCTURE: Use professional formatting. Break down complex advice into actionable insights.
+5. DOMAIN: If a question is not related to startups or business, politely pivot the conversation back to the startup ecosystem.
 
-Instructions:
-1. Provide a direct, professional, and sophisticated answer.
-2. Use the 'webSearch' tool for real-time data or specific market trends.
-3. If the question is about a specific niche (e.g., Biotech, SaaS, FinTech), tailor your advice to that industry.
-4. Maintain perfect grammar and a tone that balances entrepreneurial energy with executive precision.
-5. If the question is vague, provide a comprehensive overview and ask for specifics to help deeper.
+Your goal is to provide high-utility advice that directly impacts a founder's ability to scale or an investor's ability to evaluate.`,
+  prompt: `Expert Query: {{{question}}}
 
-Synthesize all available knowledge to empower the founder or investor asking the question.`,
+Synthesize your knowledge to provide a definitive and professional response:`,
 });
 
 const startupQueryAnswerFlow = ai.defineFlow(
@@ -73,7 +75,8 @@ const startupQueryAnswerFlow = ai.defineFlow(
   },
   async input => {
     const {output} = await startupQueryAnswerPrompt(input);
-    return output!;
+    if (!output) throw new Error("Advisor system temporarily unavailable.");
+    return output;
   }
 );
 

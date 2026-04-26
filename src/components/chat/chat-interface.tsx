@@ -1,7 +1,7 @@
 "use client"
 
 import React, { useState, useRef, useEffect } from 'react';
-import { Send, Sparkles, Menu, X } from 'lucide-react';
+import { Send, Sparkles, Menu, ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { ChatBubble, TypingIndicator } from './chat-bubble';
@@ -9,9 +9,9 @@ import { SuggestedPrompts } from './suggested-prompts';
 import { SidebarHistory } from './sidebar-history';
 import { answerStartupQuery } from '@/ai/flows/startup-query-answer';
 import { contextualFollowUp } from '@/ai/flows/contextual-follow-up';
-import { useUser, useFirestore } from '@/firebase';
-import { doc, collection, serverTimestamp } from 'firebase/firestore';
-import { setDocumentNonBlocking, addDocumentNonBlocking } from '@/firebase/non-blocking-updates';
+import { useUser, useFirestore, useCollection, useMemoFirebase } from '@/firebase';
+import { doc, collection, serverTimestamp, query, orderBy } from 'firebase/firestore';
+import { setDocumentNonBlocking } from '@/firebase/non-blocking-updates';
 import { AuthView } from '@/components/auth/auth-view';
 
 type Message = {
@@ -29,6 +29,27 @@ export function ChatInterface() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
 
+  // Memoize query for messages in the active conversation
+  const messagesQuery = useMemoFirebase(() => {
+    if (!user || !activeConversationId || !db) return null;
+    return query(
+      collection(db, 'users', user.uid, 'conversations', activeConversationId, 'messages'),
+      orderBy('timestamp', 'asc')
+    );
+  }, [user, activeConversationId, db]);
+
+  const { data: storedMessages } = useCollection(messagesQuery);
+
+  // Update local messages state when stored messages load
+  useEffect(() => {
+    if (storedMessages) {
+      setMessages(storedMessages.map(m => ({
+        role: m.senderType === 'user' ? 'user' : 'ai',
+        content: m.content
+      })));
+    }
+  }, [storedMessages]);
+
   const scrollToBottom = () => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
@@ -39,7 +60,15 @@ export function ChatInterface() {
     scrollToBottom();
   }, [messages, isLoading]);
 
-  if (isUserLoading) return <div className="h-screen flex items-center justify-center">Loading AI Core...</div>;
+  if (isUserLoading) return (
+    <div className="h-screen flex flex-col items-center justify-center bg-background gap-4">
+      <div className="bg-primary/20 p-4 rounded-full animate-pulse">
+        <Sparkles className="text-primary w-8 h-8" />
+      </div>
+      <p className="font-medium text-muted-foreground animate-pulse tracking-widest uppercase text-xs">Initializing Advisor Core...</p>
+    </div>
+  );
+  
   if (!user) return <AuthView />;
 
   const handleSubmit = async (e?: React.FormEvent) => {
@@ -48,50 +77,36 @@ export function ChatInterface() {
 
     const userMessage = input.trim();
     setInput('');
-    setMessages(prev => [...prev, { role: 'user', content: userMessage }]);
+    
+    // Optimistically update UI if not loading from Firestore (e.g. new chat)
+    if (!activeConversationId) {
+      setMessages([{ role: 'user', content: userMessage }]);
+    }
+    
     setIsLoading(true);
 
     try {
       let aiResponse: string;
+      let conversationId = activeConversationId;
 
-      if (messages.length === 0) {
-        // First query in this session
+      if (!conversationId) {
+        // Create new conversation
+        const convRef = doc(collection(db, 'users', user.uid, 'conversations'));
+        conversationId = convRef.id;
+        setActiveConversationId(conversationId);
+        
+        setDocumentNonBlocking(convRef, {
+          id: convRef.id,
+          userId: user.uid,
+          title: userMessage.slice(0, 40) + (userMessage.length > 40 ? '...' : ''),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }, { merge: true });
+
         const result = await answerStartupQuery({ question: userMessage });
         aiResponse = result.answer;
-        
-        // Create conversation in Firestore
-        if (user) {
-          const convRef = doc(collection(db, 'users', user.uid, 'conversations'));
-          setActiveConversationId(convRef.id);
-          setDocumentNonBlocking(convRef, {
-            id: convRef.id,
-            userId: user.uid,
-            title: userMessage.slice(0, 40),
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          }, { merge: true });
-
-          // Save messages
-          const msgRef1 = doc(collection(db, 'users', user.uid, 'conversations', convRef.id, 'messages'));
-          setDocumentNonBlocking(msgRef1, {
-            id: msgRef1.id,
-            conversationId: convRef.id,
-            senderType: 'user',
-            content: userMessage,
-            timestamp: serverTimestamp(),
-          }, { merge: true });
-
-          const msgRef2 = doc(collection(db, 'users', user.uid, 'conversations', convRef.id, 'messages'));
-          setDocumentNonBlocking(msgRef2, {
-            id: msgRef2.id,
-            conversationId: convRef.id,
-            senderType: 'ai',
-            content: aiResponse,
-            timestamp: serverTimestamp(),
-          }, { merge: true });
-        }
       } else {
-        // Follow-up
+        // Use existing conversation history
         const chatHistory = messages.reduce((acc: any[], msg, i) => {
           if (msg.role === 'user' && messages[i + 1]?.role === 'ai') {
             acc.push({ question: msg.content, answer: messages[i + 1].content });
@@ -105,31 +120,39 @@ export function ChatInterface() {
         });
         aiResponse = result.answer;
 
-        // Update conversation history in background
-        if (user && activeConversationId) {
-          const msgRef1 = doc(collection(db, 'users', user.uid, 'conversations', activeConversationId, 'messages'));
-          setDocumentNonBlocking(msgRef1, {
-            id: msgRef1.id,
-            conversationId: activeConversationId,
-            senderType: 'user',
-            content: userMessage,
-            timestamp: serverTimestamp(),
-          }, { merge: true });
-
-          const msgRef2 = doc(collection(db, 'users', user.uid, 'conversations', activeConversationId, 'messages'));
-          setDocumentNonBlocking(msgRef2, {
-            id: msgRef2.id,
-            conversationId: activeConversationId,
-            senderType: 'ai',
-            content: aiResponse,
-            timestamp: serverTimestamp(),
-          }, { merge: true });
-        }
+        // Update conversation timestamp
+        setDocumentNonBlocking(doc(db, 'users', user.uid, 'conversations', conversationId), {
+          updatedAt: serverTimestamp(),
+        }, { merge: true });
       }
 
-      setMessages(prev => [...prev, { role: 'ai', content: aiResponse }]);
+      // Save user message to Firestore
+      const userMsgRef = doc(collection(db, 'users', user.uid, 'conversations', conversationId, 'messages'));
+      setDocumentNonBlocking(userMsgRef, {
+        id: userMsgRef.id,
+        conversationId: conversationId,
+        senderType: 'user',
+        content: userMessage,
+        timestamp: serverTimestamp(),
+      }, { merge: true });
+
+      // Save AI response to Firestore
+      const aiMsgRef = doc(collection(db, 'users', user.uid, 'conversations', conversationId, 'messages'));
+      setDocumentNonBlocking(aiMsgRef, {
+        id: aiMsgRef.id,
+        conversationId: conversationId,
+        senderType: 'ai',
+        content: aiResponse,
+        timestamp: serverTimestamp(),
+      }, { merge: true });
+
+      if (!activeConversationId) {
+        setMessages(prev => [...prev, { role: 'ai', content: aiResponse }]);
+      }
     } catch (error) {
-      setMessages(prev => [...prev, { role: 'ai', content: "I apologize, I encountered an issue while processing your startup query. Please try again." }]);
+      console.error("Chat error:", error);
+      const errorMessage = "I apologize, but I encountered a technical challenge while processing your request. Please ensure your query is specific to the startup domain and try again.";
+      setMessages(prev => [...prev, { role: 'ai', content: errorMessage }]);
     } finally {
       setIsLoading(false);
     }
@@ -148,35 +171,40 @@ export function ChatInterface() {
     setActiveConversationId(null);
   };
 
+  const handleSelectConversation = (id: string) => {
+    setActiveConversationId(id);
+    setIsLoading(false);
+  };
+
   return (
-    <div className="flex h-screen bg-[#F0F3F4]">
+    <div className="flex h-screen bg-[#F8FAFB]">
       {isSidebarOpen && (
         <SidebarHistory 
           userId={user.uid} 
           activeConversationId={activeConversationId}
-          onSelectConversation={() => {}} // History loading would be added here
+          onSelectConversation={handleSelectConversation}
           onNewChat={resetChat}
         />
       )}
 
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="flex items-center justify-between px-6 py-4 bg-white/80 backdrop-blur-md border-b sticky top-0 z-10">
+        <header className="flex items-center justify-between px-6 py-4 bg-white border-b shadow-sm z-10">
           <div className="flex items-center gap-4">
-            <Button variant="ghost" size="icon" onClick={() => setIsSidebarOpen(!isSidebarOpen)} className="lg:flex">
+            <Button variant="ghost" size="icon" onClick={() => setIsSidebarOpen(!isSidebarOpen)} className="text-muted-foreground hover:text-primary">
               <Menu size={20} />
             </Button>
-            <div>
-              <h1 className="font-bold text-lg leading-tight">Advisor Intelligence</h1>
-              <p className="text-[10px] uppercase tracking-widest text-muted-foreground font-semibold">Real-time Startup Insights</p>
+            <div className="hidden sm:block">
+              <h1 className="font-bold text-base leading-tight">Startup Advisor</h1>
+              <p className="text-[10px] uppercase tracking-widest text-primary font-bold">Session Active</p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <div className="text-right hidden sm:block">
-              <p className="text-xs font-medium">{user.email || 'Guest Explorer'}</p>
-              <p className="text-[10px] text-muted-foreground">Expert Session</p>
+          <div className="flex items-center gap-3">
+            <div className="text-right hidden md:block">
+              <p className="text-xs font-semibold">{user.email || 'Anonymous Founder'}</p>
+              <p className="text-[10px] text-muted-foreground">Expert Intelligence Tier</p>
             </div>
-            <div className="w-8 h-8 rounded-full bg-primary/20 flex items-center justify-center text-primary font-bold text-xs">
-              {user.email?.[0].toUpperCase() || 'G'}
+            <div className="w-9 h-9 rounded-xl bg-primary text-white flex items-center justify-center font-bold text-sm shadow-md">
+              {user.email?.[0].toUpperCase() || 'A'}
             </div>
           </div>
         </header>
@@ -185,17 +213,18 @@ export function ChatInterface() {
           ref={scrollRef}
           className="flex-1 overflow-y-auto custom-scrollbar p-4 md:p-8"
         >
-          <div className="max-w-3xl mx-auto w-full">
+          <div className="max-w-4xl mx-auto w-full">
             {messages.length === 0 ? (
-              <div className="flex flex-col items-center justify-center min-h-[60vh] text-center px-4">
-                <div className="bg-white p-6 rounded-2xl shadow-xl mb-6 inline-block">
+              <div className="flex flex-col items-center justify-center min-h-[70vh] text-center px-4 animate-in fade-in duration-700">
+                <div className="bg-white p-8 rounded-3xl shadow-2xl mb-8 relative">
                   <Sparkles className="text-primary w-12 h-12" />
+                  <div className="absolute -top-1 -right-1 w-4 h-4 bg-accent rounded-full animate-ping" />
                 </div>
-                <h2 className="text-3xl font-bold text-foreground mb-4">
-                  Master the Startup Ecosystem
+                <h2 className="text-4xl font-extrabold text-foreground mb-4 tracking-tight">
+                  Expert Startup Intelligence
                 </h2>
-                <p className="text-muted-foreground max-w-lg mb-8 text-lg">
-                  Get precise, data-driven answers on funding, scaling, product strategy, and market trends. VentureMind AI utilizes real-time intelligence to support your journey.
+                <p className="text-muted-foreground max-w-xl mb-10 text-lg leading-relaxed">
+                  Navigate the complexities of ideation, funding, and scaling with our high-fidelity AI advisor. Your journey to market dominance starts with the right questions.
                 </p>
                 <SuggestedPrompts onSelect={(prompt) => {
                   setInput(prompt);
@@ -203,7 +232,7 @@ export function ChatInterface() {
                 }} />
               </div>
             ) : (
-              <div className="flex flex-col pb-12">
+              <div className="flex flex-col pb-12 space-y-2">
                 {messages.map((msg, idx) => (
                   <ChatBubble key={idx} role={msg.role} content={msg.content} />
                 ))}
@@ -213,28 +242,31 @@ export function ChatInterface() {
           </div>
         </main>
 
-        <footer className="bg-white border-t p-4 md:p-6">
-          <div className="max-w-3xl mx-auto relative">
-            <form onSubmit={handleSubmit} className="relative">
+        <footer className="bg-white border-t p-4 md:p-6 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)]">
+          <div className="max-w-4xl mx-auto relative">
+            <form onSubmit={handleSubmit} className="relative group">
               <Textarea
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder="Ask me anything about startups, funding, or scaling..."
-                className="min-h-[60px] max-h-[200px] w-full pr-14 py-4 rounded-xl border-border focus-visible:ring-primary bg-muted/30 resize-none overflow-y-auto"
+                placeholder="Describe your startup challenge or ask for funding insights..."
+                className="min-h-[70px] max-h-[250px] w-full pr-16 py-5 rounded-2xl border-muted bg-muted/20 focus-visible:ring-primary focus-visible:bg-white transition-all resize-none shadow-inner"
                 rows={1}
               />
               <Button 
                 type="submit" 
                 disabled={!input.trim() || isLoading}
-                className="absolute right-2 bottom-2 h-10 w-10 rounded-lg p-0 bg-primary hover:bg-primary/90 transition-all shadow-sm"
+                className="absolute right-3 bottom-3 h-11 w-11 rounded-xl p-0 bg-primary hover:bg-primary/90 transition-all shadow-lg active:scale-95 disabled:opacity-50"
               >
-                <Send size={18} className="text-white" />
+                <ArrowRight size={20} className="text-white" />
               </Button>
             </form>
-            <p className="text-[10px] text-center text-muted-foreground mt-3">
-              VentureMind AI provides high-fidelity startup advice but please verify critical financial details.
-            </p>
+            <div className="flex justify-center items-center gap-4 mt-4">
+              <p className="text-[10px] text-muted-foreground flex items-center gap-1">
+                <Sparkles size={10} className="text-primary" /> 
+                Professional Grade Advisor Intelligence
+              </p>
+            </div>
           </div>
         </footer>
       </div>
