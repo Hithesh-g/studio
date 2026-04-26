@@ -1,3 +1,16 @@
 {
-  "placeholderImages": []
+  "placeholderImages": [
+    {
+      "id": "app-logo",
+      "description": "VentureMind AI Logo",
+      "imageUrl": "https://picsum.photos/seed/venturemind-logo/200/200",
+      "imageHint": "modern technology logo"
+    },
+    {
+      "id": "hero-bg",
+      "description": "Startup workspace background",
+      "imageUrl": "https://picsum.photos/seed/startup-office/1200/800",
+      "imageHint": "modern office"
+    }
+  ]
 }
