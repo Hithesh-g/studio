@@ -1,7 +1,8 @@
+
 "use client"
 
 import React, { useState, useRef, useEffect } from 'react';
-import { Send, Sparkles, Menu, ArrowRight } from 'lucide-react';
+import { Send, Sparkles, Menu, ArrowRight, Zap, Lightbulb, Rocket } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { ChatBubble, TypingIndicator } from './chat-bubble';
@@ -9,10 +10,10 @@ import { SuggestedPrompts } from './suggested-prompts';
 import { SidebarHistory } from './sidebar-history';
 import { answerStartupQuery } from '@/ai/flows/startup-query-answer';
 import { contextualFollowUp } from '@/ai/flows/contextual-follow-up';
-import { useUser, useFirestore, useCollection, useMemoFirebase } from '@/firebase';
+import { useUser, useFirestore, useCollection, useMemoFirebase, useAuth } from '@/firebase';
 import { doc, collection, serverTimestamp, query, orderBy } from 'firebase/firestore';
 import { setDocumentNonBlocking } from '@/firebase/non-blocking-updates';
-import { AuthView } from '@/components/auth/auth-view';
+import { signInAnonymously } from 'firebase/auth';
 
 type Message = {
   role: 'user' | 'ai';
@@ -21,6 +22,7 @@ type Message = {
 
 export function ChatInterface() {
   const { user, isUserLoading } = useUser();
+  const auth = useAuth();
   const db = useFirestore();
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
@@ -28,6 +30,13 @@ export function ChatInterface() {
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+
+  // Auto-initialize anonymous session if not authenticated
+  useEffect(() => {
+    if (!isUserLoading && !user) {
+      signInAnonymously(auth).catch(err => console.error("Session initialization failed:", err));
+    }
+  }, [user, isUserLoading, auth]);
 
   // Memoize query for messages in the active conversation
   const messagesQuery = useMemoFirebase(() => {
@@ -60,7 +69,7 @@ export function ChatInterface() {
     scrollToBottom();
   }, [messages, isLoading]);
 
-  if (isUserLoading) return (
+  if (isUserLoading || !user) return (
     <div className="h-screen flex flex-col items-center justify-center bg-background gap-4">
       <div className="bg-primary/20 p-4 rounded-full animate-pulse">
         <Sparkles className="text-primary w-8 h-8" />
@@ -68,8 +77,6 @@ export function ChatInterface() {
       <p className="font-medium text-muted-foreground animate-pulse tracking-widest uppercase text-xs">Initializing Advisor Core...</p>
     </div>
   );
-  
-  if (!user) return <AuthView />;
 
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -78,7 +85,7 @@ export function ChatInterface() {
     const userMessage = input.trim();
     setInput('');
     
-    // Optimistically update UI if not loading from Firestore (e.g. new chat)
+    // Optimistically update UI if starting a new chat
     if (!activeConversationId) {
       setMessages([{ role: 'user', content: userMessage }]);
     }
@@ -106,7 +113,7 @@ export function ChatInterface() {
         const result = await answerStartupQuery({ question: userMessage });
         aiResponse = result.answer;
       } else {
-        // Use existing conversation history
+        // Use existing conversation history for context
         const chatHistory = messages.reduce((acc: any[], msg, i) => {
           if (msg.role === 'user' && messages[i + 1]?.role === 'ai') {
             acc.push({ question: msg.content, answer: messages[i + 1].content });
@@ -187,24 +194,24 @@ export function ChatInterface() {
         />
       )}
 
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         <header className="flex items-center justify-between px-6 py-4 bg-white border-b shadow-sm z-10">
           <div className="flex items-center gap-4">
             <Button variant="ghost" size="icon" onClick={() => setIsSidebarOpen(!isSidebarOpen)} className="text-muted-foreground hover:text-primary">
               <Menu size={20} />
             </Button>
             <div className="hidden sm:block">
-              <h1 className="font-bold text-base leading-tight">Startup Advisor</h1>
-              <p className="text-[10px] uppercase tracking-widest text-primary font-bold">Session Active</p>
+              <h1 className="font-bold text-base leading-tight">Advisor Intelligence</h1>
+              <p className="text-[10px] uppercase tracking-widest text-primary font-bold">Expert Mode Active</p>
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <div className="text-right hidden md:block">
-              <p className="text-xs font-semibold">{user.email || 'Anonymous Founder'}</p>
-              <p className="text-[10px] text-muted-foreground">Expert Intelligence Tier</p>
+            <div className="hidden md:flex flex-col items-end">
+              <span className="text-xs font-semibold text-foreground">Guest Session</span>
+              <span className="text-[9px] text-muted-foreground uppercase tracking-widest">Premium Insights Enabled</span>
             </div>
-            <div className="w-9 h-9 rounded-xl bg-primary text-white flex items-center justify-center font-bold text-sm shadow-md">
-              {user.email?.[0].toUpperCase() || 'A'}
+            <div className="w-9 h-9 rounded-xl bg-primary text-white flex items-center justify-center shadow-md">
+              <Zap size={18} fill="currentColor" />
             </div>
           </div>
         </header>
@@ -216,15 +223,15 @@ export function ChatInterface() {
           <div className="max-w-4xl mx-auto w-full">
             {messages.length === 0 ? (
               <div className="flex flex-col items-center justify-center min-h-[70vh] text-center px-4 animate-in fade-in duration-700">
-                <div className="bg-white p-8 rounded-3xl shadow-2xl mb-8 relative">
-                  <Sparkles className="text-primary w-12 h-12" />
-                  <div className="absolute -top-1 -right-1 w-4 h-4 bg-accent rounded-full animate-ping" />
+                <div className="bg-white p-10 rounded-[2.5rem] shadow-2xl mb-8 relative border border-muted/20">
+                  <VentureLogo className="w-16 h-16 text-primary" />
+                  <div className="absolute -top-1 -right-1 w-4 h-4 bg-accent rounded-full animate-pulse shadow-sm" />
                 </div>
-                <h2 className="text-4xl font-extrabold text-foreground mb-4 tracking-tight">
-                  Expert Startup Intelligence
+                <h2 className="text-4xl font-black text-foreground mb-4 tracking-tight">
+                  VentureMind AI
                 </h2>
-                <p className="text-muted-foreground max-w-xl mb-10 text-lg leading-relaxed">
-                  Navigate the complexities of ideation, funding, and scaling with our high-fidelity AI advisor. Your journey to market dominance starts with the right questions.
+                <p className="text-muted-foreground max-w-xl mb-12 text-lg leading-relaxed font-medium">
+                  The definitive source for startup intelligence. Ask anything from seed funding mechanics to global market expansion.
                 </p>
                 <SuggestedPrompts onSelect={(prompt) => {
                   setInput(prompt);
@@ -249,27 +256,42 @@ export function ChatInterface() {
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder="Describe your startup challenge or ask for funding insights..."
-                className="min-h-[70px] max-h-[250px] w-full pr-16 py-5 rounded-2xl border-muted bg-muted/20 focus-visible:ring-primary focus-visible:bg-white transition-all resize-none shadow-inner"
+                placeholder="Ask about burn rates, pitch decks, or market validation..."
+                className="min-h-[75px] max-h-[250px] w-full pr-16 py-5 rounded-2xl border-muted bg-muted/20 focus-visible:ring-primary focus-visible:bg-white transition-all resize-none shadow-inner font-medium"
                 rows={1}
               />
               <Button 
                 type="submit" 
                 disabled={!input.trim() || isLoading}
-                className="absolute right-3 bottom-3 h-11 w-11 rounded-xl p-0 bg-primary hover:bg-primary/90 transition-all shadow-lg active:scale-95 disabled:opacity-50"
+                className="absolute right-3 bottom-3 h-12 w-12 rounded-2xl p-0 bg-primary hover:bg-primary/90 transition-all shadow-lg active:scale-95 disabled:opacity-50"
               >
-                <ArrowRight size={20} className="text-white" />
+                <ArrowRight size={22} className="text-white" />
               </Button>
             </form>
-            <div className="flex justify-center items-center gap-4 mt-4">
-              <p className="text-[10px] text-muted-foreground flex items-center gap-1">
-                <Sparkles size={10} className="text-primary" /> 
-                Professional Grade Advisor Intelligence
-              </p>
+            <div className="flex justify-center items-center gap-6 mt-4 opacity-60">
+              <span className="text-[10px] uppercase font-bold tracking-tighter flex items-center gap-1.5">
+                <Rocket size={10} className="text-primary" /> Strategy Engine
+              </span>
+              <span className="text-[10px] uppercase font-bold tracking-tighter flex items-center gap-1.5">
+                <Lightbulb size={10} className="text-accent" /> Market Logic
+              </span>
+              <span className="text-[10px] uppercase font-bold tracking-tighter flex items-center gap-1.5">
+                <Zap size={10} className="text-primary" fill="currentColor" /> Live Search
+              </span>
             </div>
           </div>
         </footer>
       </div>
     </div>
+  );
+}
+
+function VentureLogo({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 100 100" className={className} fill="none" xmlns="http://www.w3.org/2000/svg">
+      <path d="M50 15L15 35V65L50 85L85 65V35L50 15Z" stroke="currentColor" strokeWidth="8" strokeLinecap="round" strokeLinejoin="round"/>
+      <path d="M50 35L30 45V55L50 65L70 55V45L50 35Z" fill="currentColor"/>
+      <circle cx="50" cy="50" r="10" stroke="white" strokeWidth="4"/>
+    </svg>
   );
 }
